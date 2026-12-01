@@ -767,6 +767,32 @@ export async function upsertDevisDraft(gestionnaireId: string, patientId: string
       select: { version: true },
     })
     const version = (last?.version ?? 0) + 1
+
+    // Nouvelle version : reprendre la lettre personnalisée (corrections texte)
+    // de la version source / dernière version envoyée, pour ne pas tout retaper.
+    let inheritedCustomContent: string | null = null
+    if (input.devisId) {
+      const source = await prisma.devis.findFirst({
+        where: { id: input.devisId, patientId, ...devisActiveWhere },
+        select: { customContent: true },
+      })
+      const raw = source?.customContent?.trim()
+      if (raw) inheritedCustomContent = source!.customContent
+    }
+    if (!inheritedCustomContent) {
+      const previousLetter = await prisma.devis.findFirst({
+        where: {
+          patientId,
+          ...devisActiveWhere,
+          customContent: { not: null },
+        },
+        orderBy: { version: 'desc' },
+        select: { customContent: true },
+      })
+      const raw = previousLetter?.customContent?.trim()
+      if (raw) inheritedCustomContent = previousLetter!.customContent
+    }
+
     devis = await assignNumeroDevisWithRetry({
         patientId,
         gestionnaireId,
@@ -779,6 +805,7 @@ export async function upsertDevisDraft(gestionnaireId: string, patientId: string
         currency: input.currency ?? 'EUR',
         dateValidite,
       rapportId: rapportId ?? undefined,
+      ...(inheritedCustomContent ? { customContent: inheritedCustomContent } : {}),
     }, patient.dossierNumber)
 
     const patientProfile = await prisma.patient.findUnique({

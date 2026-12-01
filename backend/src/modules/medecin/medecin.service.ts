@@ -1471,7 +1471,25 @@ export async function getAllDevis() {
         select: {
           id: true,
           dossierNumber: true,
+          phone: true,
+          ville: true,
+          pays: true,
           user: { select: { fullName: true } },
+          formulaires: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { payload: true },
+          },
+          rapports: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: {
+              id: true,
+              interventionsRecommandees: true,
+              diagnostic: true,
+              createdAt: true,
+            },
+          },
         },
       },
     },
@@ -1498,6 +1516,14 @@ export async function getAllDevis() {
         id: d.patient.id,
         dossierNumber: d.patient.dossierNumber,
         fullName: d.patient.user.fullName,
+        phone: d.patient.phone,
+        ville: d.patient.ville,
+        pays: d.patient.pays,
+        formulaires: d.patient.formulaires,
+        rapports: d.patient.rapports.map((r) => ({
+          ...r,
+          createdAt: r.createdAt.toISOString(),
+        })),
       },
     })),
   }

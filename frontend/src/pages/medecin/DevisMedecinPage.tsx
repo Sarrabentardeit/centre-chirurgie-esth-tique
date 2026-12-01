@@ -54,8 +54,20 @@ function letterParts(dv: DevisWithPatient) {
     letterContext: {
       dossierNumber: dv.patient.dossierNumber,
       activeDevis: dv,
-      patient: { fullName: dv.patient.fullName },
+      devis: [dv],
+      formulaires: dv.patient.formulaires ?? null,
+      rapports: dv.patient.rapports ?? null,
+      patient: {
+        fullName: dv.patient.fullName,
+        phone: dv.patient.phone,
+        ville: dv.patient.ville,
+        pays: dv.patient.pays,
+      },
     },
+    // Aperçu / PDF médecin : conserver la lettre enregistrée (ne pas resync les cases).
+    syncInclutExclut: false,
+    syncOfferTotalFromLignes: false,
+    syncOfferTitleFromDevis: false,
   })
 }
 
@@ -228,9 +240,9 @@ function DetailModal({ dv, onClose }: { dv: DevisWithPatient; onClose: () => voi
 
   const raw = dv.customContent ?? ''
   const split = splitDevisCustomContent(raw)
-  const botHtml = split.botHtml.trim()
-  const { topHtml, offerTitle, offerTotal } = letterParts(dv)
-  const hasContent = !!raw.trim()
+  const { topHtml, botHtml, offerTitle, offerTotal } = letterParts(dv)
+  // Même si customContent est vide en base, reconstruire l’aperçu (aligné gestionnaire).
+  const hasContent = Boolean(raw.trim() || topHtml.trim() || botHtml.trim() || lignes.length > 0)
   const offerDescription =
     offerTitle?.trim()
     || split.offerTitle?.trim()

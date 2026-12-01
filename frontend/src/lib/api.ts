@@ -893,6 +893,16 @@ export interface DevisWithPatient extends Devis {
     id: string
     dossierNumber: string
     fullName: string
+    phone?: string | null
+    ville?: string | null
+    pays?: string | null
+    formulaires?: Array<{ payload?: Record<string, unknown> }> | null
+    rapports?: Array<{
+      id: string
+      interventionsRecommandees?: string[]
+      diagnostic?: string | null
+      createdAt?: string
+    }> | null
   }
 }
 

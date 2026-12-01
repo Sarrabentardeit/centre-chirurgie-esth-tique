@@ -1482,6 +1482,8 @@ export default function DevisGestionnairePage() {
   /** Une seule nouvelle version à l’ouverture « nouveau devis » ; les auto-saves suivants mettent à jour. */
   const createNewVersionOnceRef = useRef(false)
   const modalDevisIdRef = useRef<string | undefined>(undefined)
+  /** Version source dont on reprend la lettre (customContent) à la 1ʳᵉ création. */
+  const letterSourceDevisIdRef = useRef<string | undefined>(undefined)
   /** Notes séjour (cases cochées) à l’ouverture / dernier enregistrement : base du « delta » vers la lettre. */
   const modalBaselineNotesRef = useRef<string | null>(null)
   const modalRapportIdRef = useRef<string | null>(null)
@@ -1701,6 +1703,7 @@ export default function DevisGestionnairePage() {
     setTableReadOnly(false)
     createNewVersionOnceRef.current = false
     modalDevisIdRef.current = undefined
+    letterSourceDevisIdRef.current = undefined
     modalRapportIdRef.current = null
     setSent(false)
     setSavedDraft(false)
@@ -2089,6 +2092,7 @@ export default function DevisGestionnairePage() {
         setModalDevis(source)
         createNewVersionOnceRef.current = false
         modalDevisIdRef.current = source.id
+        letterSourceDevisIdRef.current = undefined
         modalRapportIdRef.current = source.rapportId ?? null
         setModalTitle('Modifier le devis')
         setModalHint(
@@ -2101,6 +2105,7 @@ export default function DevisGestionnairePage() {
         setModalDevis(source)
         createNewVersionOnceRef.current = false
         modalDevisIdRef.current = source.id
+        letterSourceDevisIdRef.current = undefined
         modalRapportIdRef.current = source.rapportId ?? null
         setModalTitle(formatDevisTitle(source, patientRow?.dossierNumber ?? detail?.dossierNumber) || 'Devis envoyé')
         setModalHint(
@@ -2116,10 +2121,12 @@ export default function DevisGestionnairePage() {
         setModalDevis(null)
         createNewVersionOnceRef.current = true
         modalDevisIdRef.current = undefined
+        // Reprendre la lettre corrigée de la version envoyée / ouverte.
+        letterSourceDevisIdRef.current = source.id
         modalRapportIdRef.current = source.rapportId ?? rap?.id ?? null
         setModalTitle(nextRef ? `Nouvelle version ${nextRef}` : 'Nouvelle version du devis')
         setModalHint(
-          `Le devis déjà envoyé est conservé. Cette copie créera la version ${nextVer}${nextRef ? ` (${nextRef})` : ''} avec le même numéro MC.`,
+          `Le devis déjà envoyé est conservé. Cette copie créera la version ${nextVer}${nextRef ? ` (${nextRef})` : ''} avec le même numéro MC, en reprenant les corrections de texte.`,
         )
       }
     } else {
@@ -2169,6 +2176,14 @@ export default function DevisGestionnairePage() {
       setModalDevis(null)
       createNewVersionOnceRef.current = devisVersions.length > 0
       modalDevisIdRef.current = undefined
+      // S’il existe déjà une version avec lettre, la reprendre plutôt que repartir de zéro.
+      const letterSource =
+        template
+        ?? [...devisVersions]
+          .filter((d) => Boolean(d.customContent?.trim()))
+          .sort((a, b) => b.version - a.version)[0]
+        ?? null
+      letterSourceDevisIdRef.current = letterSource?.id
       modalRapportIdRef.current = rap?.id ?? null
       setModalTitle(rapNum ? `Nouveau devis · Rapport R${rapNum}` : 'Nouveau devis')
       setModalHint(
@@ -2220,7 +2235,8 @@ export default function DevisGestionnairePage() {
       currency,
       // Nouvelle fiche : 1er save = nouvelle version ; les suivants mettent à jour ce brouillon
       nouvelleVersion: !modalDevisIdRef.current && createNewVersionOnceRef.current && devisVersions.length > 0,
-      devisId: modalDevisIdRef.current,
+      // Brouillon en cours, sinon version source pour hériter de la lettre personnalisée.
+      devisId: modalDevisIdRef.current ?? letterSourceDevisIdRef.current,
       rapportId: modalRapportIdRef.current ?? latestRapportId,
     }
   }
@@ -2287,9 +2303,13 @@ export default function DevisGestionnairePage() {
       // bloque Chrome (« Page ne répondant pas ») après le tableau budget.
       // Merge lettre : bouton Brouillon / Envoyer / Personnaliser.
       if (!silent) {
+        const letterSourceId = letterSourceDevisIdRef.current
         const existingContent =
           r.devis.customContent
           ?? patientDetail?.devis?.find((d) => d.id === r.devis.id)?.customContent
+          ?? (letterSourceId
+            ? patientDetail?.devis?.find((d) => d.id === letterSourceId)?.customContent
+            : null)
           ?? null
         const detail = patientDetail?.id === selectedPatient
           ? patientDetail
@@ -2335,6 +2355,7 @@ export default function DevisGestionnairePage() {
 
       createNewVersionOnceRef.current = false
       modalDevisIdRef.current = savedDevis.id
+      letterSourceDevisIdRef.current = undefined
       if (savedDevis.rapportId) modalRapportIdRef.current = savedDevis.rapportId
       if (!silent) {
         setPatientDetail((prev) => {
@@ -2465,6 +2486,7 @@ export default function DevisGestionnairePage() {
       setModalDevis(null)
       setTableReadOnly(false)
       modalDevisIdRef.current = undefined
+      letterSourceDevisIdRef.current = undefined
       modalRapportIdRef.current = null
       setModalHint(null)
     })()
@@ -2503,6 +2525,7 @@ export default function DevisGestionnairePage() {
       const detail = patientDetail?.id === selectedPatient
         ? patientDetail
         : (await gestionnaireApi.getPatient(selectedPatient)).patient
+      const letterSourceId = letterSourceDevisIdRef.current
       const devisForPdf: Devis = {
         ...r.devis,
         lignes: payload.lignes,
@@ -2514,6 +2537,9 @@ export default function DevisGestionnairePage() {
         customContent:
           r.devis.customContent
           ?? detail.devis?.find((d) => d.id === r.devis.id)?.customContent
+          ?? (letterSourceId
+            ? detail.devis?.find((d) => d.id === letterSourceId)?.customContent
+            : null)
           ?? null,
       }
       const patientForPdf = {
@@ -2557,6 +2583,11 @@ export default function DevisGestionnairePage() {
       const contentForPdf = personalized
         ? (personalizedContent ?? devisForPdf.customContent ?? contentToSave)
         : contentToSave
+      // Harmonisation médecin / patient : la lettre utilisée pour le PDF doit être en base.
+      if (!r.devis.customContent?.trim() && contentForPdf?.trim()) {
+        await gestionnaireApi.saveDevisCustomContent(r.devis.id, contentForPdf)
+      }
+      letterSourceDevisIdRef.current = undefined
       const split = splitDevisCustomContent(contentForPdf)
       const fullHtml = await inlineHtmlImages(
         buildGestionnaireDevisExportHtml({
@@ -2716,6 +2747,7 @@ export default function DevisGestionnairePage() {
       const detail = patientDetail?.id === selectedPatient
         ? patientDetail
         : (await gestionnaireApi.getPatient(selectedPatient)).patient
+      const letterSourceId = letterSourceDevisIdRef.current
       const devisForSync: Devis = {
         ...r.devis,
         lignes: payload.lignes,
@@ -2726,6 +2758,9 @@ export default function DevisGestionnairePage() {
         planningMedical: payload.planningMedical,
         customContent: r.devis.customContent
           ?? detail.devis?.find((d) => d.id === r.devis.id)?.customContent
+          ?? (letterSourceId
+            ? detail.devis?.find((d) => d.id === letterSourceId)?.customContent
+            : null)
           ?? null,
       }
       const letterCtx = letterContextFromGestionnairePatient(
@@ -2753,6 +2788,7 @@ export default function DevisGestionnairePage() {
         preserveLegacyManualOfferTotal: false,
       })
       await gestionnaireApi.saveDevisCustomContent(r.devis.id, contentToSave)
+      letterSourceDevisIdRef.current = undefined
       setShowModal(false)
       setModalReady(false)
       navigate(

@@ -1474,11 +1474,14 @@ export async function getAllDevis() {
           phone: true,
           ville: true,
           pays: true,
+          dateNaissance: true,
           user: { select: { fullName: true } },
           formulaires: {
             orderBy: { createdAt: 'desc' },
             take: 1,
-            select: { payload: true },
+            // id/patientId/status requis pour que decryptDeep reconnaisse Formulaire
+            // et déchiffre payload (sinon Intervention / Âge restent « — » côté médecin).
+            select: { id: true, patientId: true, status: true, payload: true },
           },
           rapports: {
             orderBy: { createdAt: 'desc' },
@@ -1487,6 +1490,7 @@ export async function getAllDevis() {
               id: true,
               interventionsRecommandees: true,
               diagnostic: true,
+              anesthesieGenerale: true,
               createdAt: true,
             },
           },
@@ -1519,7 +1523,8 @@ export async function getAllDevis() {
         phone: d.patient.phone,
         ville: d.patient.ville,
         pays: d.patient.pays,
-        formulaires: d.patient.formulaires,
+        dateNaissance: d.patient.dateNaissance?.toISOString().slice(0, 10) ?? null,
+        formulaires: d.patient.formulaires.map((f) => ({ payload: f.payload })),
         rapports: d.patient.rapports.map((r) => ({
           ...r,
           createdAt: r.createdAt.toISOString(),

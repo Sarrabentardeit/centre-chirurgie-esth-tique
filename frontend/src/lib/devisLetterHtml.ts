@@ -82,6 +82,7 @@ export type DevisLetterContext = {
     phone?: string | null
     ville?: string | null
     pays?: string | null
+    dateNaissance?: string | null
   } | null
 }
 
@@ -394,8 +395,21 @@ function updateFieldParagraphValue(p: Element, value: string): boolean {
   return true
 }
 
-function refreshDevisFieldByLabel(html: string, label: string, value: string): string {
+/** Tiret / vide : ne jamais écraser une valeur déjà présente dans la lettre. */
+function isPlaceholderRecapValue(value: string | null | undefined): boolean {
+  const t = (value ?? '').replace(/\u00a0/g, ' ').trim()
+  return !t || t === '—' || t === '–' || t === '-' || t === '−'
+}
+
+function refreshDevisFieldByLabel(
+  html: string,
+  label: string,
+  value: string,
+  opts?: { onlyIfCurrentEmpty?: boolean },
+): string {
   if (value == null) return html
+  // Sans donnée source (formulaire absent / non déchiffré), on conserve le texte déjà en lettre.
+  if (isPlaceholderRecapValue(value)) return html
   const target = normalizeFieldLabel(label)
   if (typeof window === 'undefined') return html
   const doc = new DOMParser().parseFromString(`<div id="__root">${html}</div>`, 'text/html')
@@ -404,11 +418,45 @@ function refreshDevisFieldByLabel(html: string, label: string, value: string): s
   for (const p of Array.from(root.querySelectorAll('p'))) {
     if (!normalizeFieldLabel(p.textContent ?? '').startsWith(target)) continue
     const current = fieldValueFromParagraph(p, label)
+    if (opts?.onlyIfCurrentEmpty && !isPlaceholderRecapValue(current)) return html
     if (normalizeFieldLabel(current) === normalizeFieldLabel(value)) return html
     if (updateFieldParagraphValue(p, value)) return root.innerHTML
     break
   }
   return html
+}
+
+/**
+ * Médecin / lecture : garder la lettre gestionnaire telle quelle.
+ * Ne remplit que les champs encore vides (« — ») depuis formulaire / rapport.
+ */
+export function fillEmptyDevisRecapFieldsInTopHtml(
+  html: string,
+  ctx: DevisLetterContext,
+): string {
+  if (!html?.trim()) return html
+  const recap = recapAndDetailsFromContext(ctx)
+  const sv = sejourPdfFromContext(ctx)
+  let out = html
+  const fields: Array<[string, string]> = [
+    ['Intervention souhaitée :', recap.inter],
+    ['Nom Prénom :', recap.nom],
+    ['Âge / Mensurations :', recap.ageMens],
+    ['Traitement en cours :', recap.trait],
+    ['Allergie :', recap.allerg],
+    ['Antécédents médicaux :', recap.antecMed],
+    ['Antécédents chirurgicaux :', recap.antecCh],
+    ['Adresse :', recap.adresse],
+    ['Tél. Mobile :', recap.tel],
+    ["Type d'anesthésie :", recap.anesthType],
+    ['Intervention proposée :', recap.interRec],
+    ["Durée d'Hospitalisation :", sv.dureeHosp],
+    ['Clinique retenue :', sv.cliniqueRetenue],
+  ]
+  for (const [label, value] of fields) {
+    out = refreshDevisFieldByLabel(out, label, value, { onlyIfCurrentEmpty: true })
+  }
+  return out
 }
 
 /** Insère ou met à jour « Fumeuse : » sous « Allergie : » uniquement si Oui ; sinon retire la ligne. */
@@ -1661,9 +1709,14 @@ function recapAndDetailsFromContext(ctx: DevisLetterContext) {
   const pay = (ctx.formulaires?.[0]?.payload ?? {}) as Record<string, unknown>
   const rap = pickRapport(ctx)
   const patient = ctx.patient
-  const inter = arr(pay.typeIntervention).join(', ') || '—'
+  const inter =
+    arr(pay.typeIntervention).join(', ')
+    || arr(pay.interventionsSouhaitees).join(', ')
+    || (rap?.interventionsRecommandees ?? []).filter(Boolean).join(', ')
+    || '—'
   const nom = patient?.fullName || '—'
-  const age = str(pay.dateNaissance) ? computeAge(str(pay.dateNaissance)) : ''
+  const birth = str(pay.dateNaissance) || str(patient?.dateNaissance)
+  const age = birth ? computeAge(birth) : ''
   // Formulaire stocke poids/taille en nombres — format charte : « 55 ans 1m65 65 kg »
   const ageMens = [age, formatTailleMeters(pay.taille), formatPoidsKg(pay.poids)]
     .filter(Boolean)

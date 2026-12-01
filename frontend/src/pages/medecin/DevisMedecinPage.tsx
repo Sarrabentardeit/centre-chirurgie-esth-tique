@@ -10,11 +10,16 @@ import { formatDevisPdfFileName, formatDevisTitle, getDevisDisplayNumber, cn } f
 import { DEVIS_OFFER_PREVIEW_CSS, buildDevisOfferBlockHtml } from '@/lib/devisCharte'
 import {
   buildDevisExportHtml,
+  hasPersonalizedDevisLetter,
   refreshDevisCustomContentParts,
   resolveDevisOfferTotal,
   splitDevisCustomContent,
 } from '@/lib/devisExportHtml'
-import { sejourPdfFromContext } from '@/lib/devisLetterHtml'
+import {
+  fillEmptyDevisRecapFieldsInTopHtml,
+  sejourPdfFromContext,
+  type DevisLetterContext,
+} from '@/lib/devisLetterHtml'
 import { parseSejourMeta, nbAdultesDevisFromAccompagnants } from '@/lib/devisSejourNotes'
 import { inlineHtmlImages } from '@/lib/pdf'
 import { StatusBadge } from '@/lib/statusUi'
@@ -47,24 +52,43 @@ function sejourPdfFromDevis(d: DevisWithPatient) {
   })
 }
 
+function medecinLetterContext(dv: DevisWithPatient): DevisLetterContext {
+  return {
+    dossierNumber: dv.patient.dossierNumber,
+    activeDevis: dv,
+    devis: [dv],
+    formulaires: dv.patient.formulaires ?? null,
+    rapports: dv.patient.rapports ?? null,
+    patient: {
+      fullName: dv.patient.fullName,
+      phone: dv.patient.phone,
+      ville: dv.patient.ville,
+      pays: dv.patient.pays,
+      dateNaissance: dv.patient.dateNaissance,
+    },
+  }
+}
+
+/**
+ * Même lettre que la gestionnaire : on affiche le customContent enregistré.
+ * On ne complète que les champs encore vides (« — »).
+ */
 function letterParts(dv: DevisWithPatient) {
+  const letterContext = medecinLetterContext(dv)
+  if (hasPersonalizedDevisLetter(dv.customContent)) {
+    const split = splitDevisCustomContent(dv.customContent)
+    return {
+      topHtml: fillEmptyDevisRecapFieldsInTopHtml(split.topHtml, letterContext),
+      botHtml: split.botHtml,
+      offerTitle: split.offerTitle,
+      offerTotal: split.offerTotal,
+      contentToSave: dv.customContent ?? '',
+    }
+  }
   return refreshDevisCustomContentParts({
     customContent: dv.customContent,
     devis: dv,
-    letterContext: {
-      dossierNumber: dv.patient.dossierNumber,
-      activeDevis: dv,
-      devis: [dv],
-      formulaires: dv.patient.formulaires ?? null,
-      rapports: dv.patient.rapports ?? null,
-      patient: {
-        fullName: dv.patient.fullName,
-        phone: dv.patient.phone,
-        ville: dv.patient.ville,
-        pays: dv.patient.pays,
-      },
-    },
-    // Aperçu / PDF médecin : conserver la lettre enregistrée (ne pas resync les cases).
+    letterContext,
     syncInclutExclut: false,
     syncOfferTotalFromLignes: false,
     syncOfferTitleFromDevis: false,

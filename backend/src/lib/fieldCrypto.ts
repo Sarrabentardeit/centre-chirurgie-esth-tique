@@ -51,7 +51,7 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
 }
 
-const ENC_JSON_KEY = '__enc'
+export const ENC_JSON_KEY = '__enc'
 
 export function encryptJsonValue(value: unknown): unknown {
   if (value == null) return value
@@ -248,7 +248,18 @@ export function decryptDeep(value: unknown): unknown {
     decryptModelRecord('User', obj)
   } else if ('dossierNumber' in obj && ('phone' in obj || 'userId' in obj)) {
     decryptModelRecord('Patient', obj)
-  } else if ('payload' in obj && 'patientId' in obj && 'status' in obj) {
+  } else if (
+    'payload' in obj
+    && (
+      ('patientId' in obj && 'status' in obj)
+      || (
+        obj.payload
+        && typeof obj.payload === 'object'
+        && !Array.isArray(obj.payload)
+        && ENC_JSON_KEY in (obj.payload as object)
+      )
+    )
+  ) {
     decryptModelRecord('Formulaire', obj)
   } else if ('contenu' in obj && 'expediteurId' in obj) {
     decryptModelRecord('Message', obj)

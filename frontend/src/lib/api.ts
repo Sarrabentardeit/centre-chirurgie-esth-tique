@@ -896,11 +896,13 @@ export interface DevisWithPatient extends Devis {
     phone?: string | null
     ville?: string | null
     pays?: string | null
+    dateNaissance?: string | null
     formulaires?: Array<{ payload?: Record<string, unknown> }> | null
     rapports?: Array<{
       id: string
       interventionsRecommandees?: string[]
       diagnostic?: string | null
+      anesthesieGenerale?: boolean | null
       createdAt?: string
     }> | null
   }
